@@ -14,7 +14,14 @@ type Params = { manifest: string };
 type Props = {
   params: Promise<Params>;
 };
-
+// 在 src/app/read/manifest/[manifest]/page.tsx 追加：
+export function generateStaticParams() {
+  return [
+    {
+      manifest: "placeholder",
+    },
+  ];
+}
 export default function ManifestPage({ params }: Props) {
   const [domainError, setDomainError] = useState<ProcessedError | null>(null);
   const isLoading = useAppSelector(state => state.reader.isLoading);

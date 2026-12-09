@@ -122,6 +122,29 @@ const audiobooks = [
     rendition: "Audiobook"
   }
 ]
+// 在 src/app/page.tsx 适当位置（如 <h2>Our selection</h2> 之前）加入以下模块：
+import { useRouter } from "next/navigation";
+import { loadLocalEpub } from "@/helpers/localPublication";
+
+// 在 Home 组件内部声明：
+const router = useRouter();
+const [isLocalProcessing, setIsLocalProcessing] = useState(false);
+
+const handleLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+
+  try {
+    setIsLocalProcessing(true);
+    const manifestUrl = await loadLocalEpub(file);
+    router.push(`/read/local?url=${encodeURIComponent(manifestUrl)}`);
+  } catch (error) {
+    console.error("加载本地 EPUB 失败:", error);
+    alert("EPUB 文件解析失败，请确保格式正确。");
+  } finally {
+    setIsLocalProcessing(false);
+  }
+};
 
 export default function Home() {
   const { t } = useI18n();
@@ -150,7 +173,36 @@ export default function Home() {
           <p key={ index } className="description">{ paragraph }</p>
         )) }
       </header>
-
+      <section style={{ margin: "2rem auto", textAlign: "center", maxWidth: "600px" }}>
+        <div style={{
+          border: "2px dashed #bbb",
+          padding: "1.5rem",
+          borderRadius: "8px",
+          backgroundColor: "var(--th-color-secondary, #fafafa)"
+        }}>
+          <h3>本地 EPUB 阅读</h3>
+          <p style={{ fontSize: "0.9rem", color: "#666", marginBottom: "1rem" }}>
+            直接在当前浏览器解压阅读本地书籍，无需联网上传至任何服务器
+          </p>
+          <label style={{
+            display: "inline-block",
+            backgroundColor: "#0067f4",
+            color: "#fff",
+            padding: "0.6rem 1.2rem",
+            borderRadius: "4px",
+            cursor: isLocalProcessing ? "not-allowed" : "pointer"
+          }}>
+            { isLocalProcessing ? "正在解析文件..." : "打开本地 EPUB 文件" }
+            <input
+              type="file"
+              accept=".epub,application/epub+zip"
+              onChange={ handleLocalFile }
+              disabled={ isLocalProcessing }
+              style={{ display: "none" }}
+            />
+          </label>
+        </div>
+      </section>
       <h2>Our selection</h2>
 
       <PublicationGrid

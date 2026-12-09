@@ -3,13 +3,41 @@ import { parseEpubFile, getMimeTypeByPath } from './epubParser';
 
 const CACHE_NAME = 'thorium-local-publications-v1';
 
+export function getAppBasePath(): string {
+  if (typeof window !== 'undefined') {
+    const nextData = (window as any).__NEXT_DATA__;
+    if (nextData?.basePath) {
+      return nextData.basePath;
+    }
+  }
+  return process.env.NEXT_PUBLIC_BASE_PATH || '';
+}
+
 export async function ensureServiceWorkerRegistered(): Promise<void> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-    throw new Error('当前浏览器环境不支持 Service Worker，无法进行本地纯静态离线渲染。');
+    throw new Error('当前浏览器环境不支持 Service Worker，无法进行本地离线渲染。');
   }
 
+  const basePath = getAppBasePath();
+  const swUrl = `${basePath}/sw.js`;
+  const scope = `${basePath}/`;
+
   try {
-    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const registration = await navigator.serviceWorker.register(swUrl, { scope });
+    
+    if (registration.installing || registration.waiting) {
+      await new Promise<void>((resolve) => {
+        const sw = registration.installing || registration.waiting;
+        sw?.addEventListener('statechange', (e: any) => {
+          if (e.target.state === 'activated') {
+            resolve();
+          }
+        });
+        // 兜底超时
+        setTimeout(resolve, 500);
+      });
+    }
+
     await navigator.serviceWorker.ready;
   } catch (error) {
     console.error('Service Worker 注册异常:', error);
@@ -22,12 +50,13 @@ export async function loadLocalEpub(file: File | Blob): Promise<string> {
 
   const { manifest, files } = await parseEpubFile(file);
   const publicationId = 'pub-' + Date.now() + '-' + Math.random().toString(36).substring(2, 8);
-  const baseUrl = `${window.location.origin}/readium-local/${publicationId}/`;
+  const basePath = getAppBasePath();
+  const baseUrl = `${window.location.origin}${basePath}/readium-local/${publicationId}/`;
   const manifestUrl = `${baseUrl}manifest.json`;
 
   const cache = await caches.open(CACHE_NAME);
 
-  // 写入 Manifest 清单
+  // 写入生成的 RWPM Manifest
   await cache.put(
     new Request(manifestUrl),
     new Response(JSON.stringify(manifest), {
@@ -39,7 +68,7 @@ export async function loadLocalEpub(file: File | Blob): Promise<string> {
     })
   );
 
-  // 写入书籍的所有解压静态资源
+  // 写入解压出的所有文件
   for (const [relativePath, data] of files.entries()) {
     const fileUrl = `${baseUrl}${relativePath}`;
     const mimeType = getMimeTypeByPath(relativePath);
@@ -51,6 +80,7 @@ export async function loadLocalEpub(file: File | Blob): Promise<string> {
         headers: {
           'Content-Type': mimeType,
           'Access-Control-Allow-Origin': '*',
+          'Accept-Ranges': 'bytes',
         },
       })
     );

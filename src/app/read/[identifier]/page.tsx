@@ -15,7 +15,12 @@ type Params = { identifier: string };
 type Props = {
   params: Promise<Params>;
 };
-
+// 在 src/app/read/[identifier]/page.tsx 追加：
+export function generateStaticParams() {
+  return Object.keys(PUBLICATION_MANIFESTS).map((identifier) => ({
+    identifier,
+  }));
+}
 export default function BookPage({ params }: Props) {
   const [domainError, setDomainError] = useState<ProcessedError | null>(null);
   const identifier = use(params).identifier;

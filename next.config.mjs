@@ -1,6 +1,11 @@
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
-initOpenNextCloudflareForDev();
+const isStaticExport = process.env.STATIC_EXPORT === "true";
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
+if (!isStaticExport) {
+  initOpenNextCloudflareForDev();
+}
 
 /** @type {import("next").NextConfig} */
 const nextConfig = {
@@ -13,11 +18,20 @@ const nextConfig = {
   // HTMLImageElement, so keep it out of the server bundle entirely.
   serverExternalPackages: ["colorthief"],
 
+  // GitHub Pages project sites serve the app from a subdirectory,
+  // e.g. NEXT_PUBLIC_BASE_PATH=/thorium-web
+  ...(basePath ? { basePath } : {}),
+
+  // Static export for GitHub Pages (see scripts/static-export.mjs)
+  ...(isStaticExport ? { output: "export", trailingSlash: true } : {}),
+
   // Configure asset prefix for CDN or subdirectory support
   assetPrefix: process.env.ASSET_PREFIX || undefined,
-  
+
   // Configure image domains for Next.js Image component
   images: {
+    // next/image optimization requires a server: disable it in static export
+    ...(isStaticExport ? { unoptimized: true } : {}),
     remotePatterns: [
       {
         protocol: "https",
@@ -25,7 +39,7 @@ const nextConfig = {
       },
     ],
   },
-  
+
   // Turbopack configuration
   turbopack: {
     rules: {
@@ -41,28 +55,35 @@ const nextConfig = {
       },
     },
   },
-  async redirects() {
-    const isProduction = process.env.NODE_ENV === "production";
-    const isManifestEnabled = !isProduction || process.env.MANIFEST_ROUTE_FORCE_ENABLE === "true";
 
-    const redirects = [
-      {
-        source: "/read/experimental/:identifier",
-        destination: "/read/:identifier",
-        permanent: true,
-      },
-    ];
+  // redirects() is not supported by `output: export`
+  ...(isStaticExport
+    ? {}
+    : {
+        async redirects() {
+          const isProduction = process.env.NODE_ENV === "production";
+          const isManifestEnabled =
+            !isProduction || process.env.MANIFEST_ROUTE_FORCE_ENABLE === "true";
 
-    if (isProduction && !isManifestEnabled) {
-      redirects.push({
-        source: "/read/manifest/:path*",
-        destination: "/",
-        permanent: false,
-      });
-    }
+          const redirects = [
+            {
+              source: "/read/experimental/:identifier",
+              destination: "/read/:identifier",
+              permanent: true,
+            },
+          ];
 
-    return redirects;
-  }
+          if (isProduction && !isManifestEnabled) {
+            redirects.push({
+              source: "/read/manifest/:path*",
+              destination: "/",
+              permanent: false,
+            });
+          }
+
+          return redirects;
+        },
+      }),
 };
 
 export default nextConfig;

@@ -60,6 +60,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:static": "node scripts/static-export.mjs",
     "build:analyze": "npx next experimental-analyze",
     "start": "next start",
     "lint": "eslint .",

@@ -18,7 +18,7 @@ export const DEFAULT_CONFIG: InitOptions = {
     escapeValue: false
   },
   backend: {
-    loadPath: "/locales/{{lng}}/{{ns}}.json"
+    loadPath: `${ process.env.NEXT_PUBLIC_BASE_PATH || "" }/locales/{{lng}}/{{ns}}.json`
   },
   ns: ["thorium-shared", "thorium-web"],
   defaultNS: ["thorium-web", "thorium-shared"],

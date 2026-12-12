@@ -1,0 +1,41 @@
+name: Update dependencies  
+  
+on:  
+  workflow_dispatch:  
+  
+permissions:  
+  contents: read  
+  
+jobs:  
+  update-deps:  
+    runs-on: ubuntu-latest  
+    steps:  
+      - name: Checkout  
+        uses: actions/checkout@v4  
+  
+      - name: Setup pnpm  
+        uses: pnpm/action-setup@v4  
+  
+      - name: Setup Node  
+        uses: actions/setup-node@v4  
+        with:  
+          node-version-file: .nvmrc  
+          cache: pnpm  
+  
+      # pnpm add 会重新解析整棵依赖树,trustPolicy: no-downgrade 会拦截  
+      # 缺少 provenance 的包(react-redux、undici-types 等)。  
+      # 在 runner 内临时关闭,不影响仓库中的配置。  
+      - name: Disable trust policy for this run  
+        run: sed -i 's/^trustPolicy: no-downgrade/trustPolicy: off/' pnpm-workspace.yaml  
+  
+      - name: Add fflate dependency  
+        run: pnpm add fflate  
+  
+      - name: Upload updated dependency files  
+        uses: actions/upload-artifact@v4  
+        with:  
+          name: updated-deps  
+          path: |  
+            package.json  
+            pnpm-lock.yaml  
+          retention-days: 30

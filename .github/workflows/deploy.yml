@@ -1,78 +1,93 @@
-name: Deploy to GitHub Pages
-
-on:
-  push:
-    branches: [7cb239a]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: github-pages
-  cancel-in-progress: true
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
+name: Deploy to GitHub Pages  
+  
+on:  
+  push:  
+    branches: [main]  
+  workflow_dispatch:  
+  
+permissions:  
+  contents: read  
+  pages: write  
+  id-token: write  
+  
+concurrency:  
+  group: github-pages  
+  cancel-in-progress: true  
+  
+jobs:  
+  build:  
+    runs-on: ubuntu-latest  
+    steps:  
+      - name: Checkout  
+        uses: actions/checkout@v4  
+  
+      - name: Setup pnpm  
+        uses: pnpm/action-setup@v4  
+  
+      - name: Setup Node  
+        uses: actions/setup-node@v4  
+        with:  
+          node-version-file: .nvmrc  
+          cache: pnpm  
+  
+      # ── 临时步骤:在 CI 中添加 fflate 依赖 ──────────────────  
+      # pnpm add 会同时更新 package.json 和 pnpm-lock.yaml 并完成安装。  
+      # 构建完成后这两个文件会作为 artifact 上传,手动提交回仓库后,  
+      # 此步骤可删除,恢复为 pnpm install --frozen-lockfile  
+      - name: Add fflate dependency  
+        run: pnpm add fflate  
+  
       - name: Install dependencies  
+        run: pnpm install  
+  
+      # 静态导出不支持 API 路由(server routes)与未预渲染的动态路由,  
+      # 构建前暂时移走,构建后立即还原  
+      - name: Stash server-only routes  
         run: |  
-          pnpm add fflate  
-          pnpm install
-
-      # 静态导出不支持 API 路由(server routes)与未预渲染的动态路由,
-      # 构建前暂时移走,构建后立即还原
-      - name: Stash server-only routes
-        run: |
-          mkdir -p .static-export-standby
-          mv src/app/api .static-export-standby/api
-          mv "src/app/read/[identifier]" .static-export-standby/identifier
-          mv "src/app/read/manifest" .static-export-standby/manifest
-
-      - name: Build static export
-        env:
-          STATIC_EXPORT: "1"
-          NEXT_PUBLIC_STATIC_EXPORT: "1"
-          # 项目站点子路径;自定义域名或 <user>.github.io 根站点请留空 ""
-          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
-        run: pnpm build
-
-      - name: Restore server-only routes
-        run: |
-          mv .static-export-standby/api src/app/api
-          mv .static-export-standby/identifier "src/app/read/[identifier]"
-          mv .static-export-standby/manifest "src/app/read/manifest"
-
-      - name: Disable Jekyll
-        run: touch out/.nojekyll
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: out
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
+          mkdir -p .static-export-standby  
+          mv src/app/api .static-export-standby/api  
+          mv "src/app/read/[identifier]" .static-export-standby/identifier  
+          mv "src/app/read/manifest" .static-export-standby/manifest  
+  
+      - name: Build static export  
+        env:  
+          STATIC_EXPORT: "1"  
+          NEXT_PUBLIC_STATIC_EXPORT: "1"  
+          # 项目站点子路径;自定义域名或 <user>.github.io 根站点请留空 ""  
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}  
+        run: pnpm build  
+  
+      - name: Restore server-only routes  
+        run: |  
+          mv .static-export-standby/api src/app/api  
+          mv .static-export-standby/identifier "src/app/read/[identifier]"  
+          mv .static-export-standby/manifest "src/app/read/manifest"  
+  
+      - name: Disable Jekyll  
+        run: touch out/.nojekyll  
+  
+      # ── 上传更新后的依赖文件,供手动提交回仓库 ──────────────  
+      - name: Upload updated dependency files  
+        uses: actions/upload-artifact@v4  
+        with:  
+          name: updated-deps  
+          path: |  
+            package.json  
+            pnpm-lock.yaml  
+          retention-days: 30  
+  
+      - name: Upload Pages artifact  
+        uses: actions/upload-pages-artifact@v3  
+        with:  
+          path: out  
+  
+  deploy:  
+    needs: build  
+    runs-on: ubuntu-latest  
+    environment:  
+      name: github-pages  
+      url: ${{ steps.deployment.outputs.page_url }}  
+    steps:  
+      - name: Deploy to GitHub Pages  
+        id: deployment  
         uses: actions/deploy-pages@v4

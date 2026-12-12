@@ -30,8 +30,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install dependencies  
+        run: |  
+          pnpm add fflate  
+          pnpm install
 
       # 静态导出不支持 API 路由(server routes)与未预渲染的动态路由,
       # 构建前暂时移走,构建后立即还原

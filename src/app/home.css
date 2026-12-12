@@ -44,3 +44,93 @@
 .dev-books {
   margin-top: 3rem;
 }
+
+/* ── 本地 EPUB 书库 ─────────────────────────────── */
+
+.local-open-button {
+  display: inline-block;
+  margin-top: 1rem;
+  padding: 0.75rem 1.5rem;
+  border-radius: 8px;
+  background: var(--th-color-primary, #1a6fc4);
+  color: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.local-open-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.local-book-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.local-book-card {
+  position: relative;
+  width: 120px;
+}
+
+.local-book-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.local-book-link img {
+  width: 120px;
+  height: 180px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #eee;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.local-book-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 180px;
+  border-radius: 4px;
+  background: #ddd;
+  color: #666;
+  font-size: 0.9rem;
+}
+
+.local-book-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.local-book-author {
+  font-size: 0.8rem;
+  color: var(--th-color-text-secondary, #777);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.local-book-delete {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1;
+}

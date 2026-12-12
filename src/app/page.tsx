@@ -1,14 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { Route } from "next";
 import { useI18n } from "@/i18n";
 import { PublicationGrid } from "@/components/Misc/PublicationGrid";
 import Image from "next/image";
 
-import { isManifestRouteEnabled } from "./ManifestRouteEnabled";
+import {
+  openLocalEpub,
+  listLocalBooks,
+  removeLocalBook,
+  registerEpubLocalSW,
+  LocalBookMeta,
+} from "@/lib/epubLocal";
 
 import "./reset.css";
 import "./home.css";
+
+const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "1";
+const isManifestEnabled =
+  process.env.NODE_ENV === "development" ||
+  process.env.NEXT_PUBLIC_MANIFEST_ROUTE_FORCE_ENABLE === "true";
 
 const books = [
   {
@@ -64,7 +77,7 @@ const epub3samples = [
     rendition: "Reflowable EPUB"
   },
   {
-    title: "日本語組版処理の要件（日本語版）",
+    title: "日本語組版処理の要件(日本語版)",
     author: "W3C® (MIT, ERCIM, Keio)",
     cover: "/images/jlreq.png",
     url: "/read/jlreq",
@@ -121,25 +134,119 @@ const audiobooks = [
     url: "/read/flatland",
     rendition: "Audiobook"
   }
-]
+];
+
+/* ─────────────── 本地 EPUB 书库(文件选择器 + IndexedDB)─────────────── */
+
+function LocalEpubLibrary() {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [localBooks, setLocalBooks] = useState<LocalBookMeta[]>([]);
+  const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const metas = await listLocalBooks();
+      setLocalBooks(metas);
+      const urls: Record<string, string> = {};
+      for (const m of metas) {
+        if (m.cover) urls[m.id] = URL.createObjectURL(m.cover);
+      }
+      setCoverUrls((prev) => {
+        Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
+        return urls;
+      });
+    } catch (e) {
+      console.error("Failed to list local books:", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    registerEpubLocalSW();
+    refresh();
+  }, [refresh]);
+
+  const onPick = async (file: File) => {
+    setError(null);
+    setBusy(`正在解压并生成 manifest:${file.name} …`);
+    try {
+      const { id } = await openLocalEpub(file);
+      await refresh();
+      router.push(`/read/local?book=${id}` as Route);
+    } catch (e) {
+      console.error(e);
+      setError(`无法打开该 EPUB:${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
+  const onRemove = async (id: string) => {
+    await removeLocalBook(id);
+    await refresh();
+  };
+
+  return (
+    <section aria-label="本地 EPUB 书库">
+      <h2>本地 EPUB / Local EPUB</h2>
+      <p className="description" style={ { textAlign: "start" } }>
+        选择电脑上的 .epub3 文件,将在浏览器内解压并生成阅读清单(manifest),无需任何服务器。
+      </p>
+
+      <input
+        ref={ inputRef }
+        type="file"
+        accept=".epub,application/epub+zip"
+        style={ { display: "none" } }
+        onChange={ (e) => {
+          const f = e.target.files?.[0];
+          if (f) onPick(f);
+        } }
+      />
+      <button
+        type="button"
+        className="local-open-button"
+        disabled={ !!busy }
+        onClick={ () => inputRef.current?.click() }
+      >
+        { busy || "＋ 打开本地 EPUB 文件" }
+      </button>
+      { error && <p style={ { color: "#c0392b" } }>{ error }</p> }
+
+      { localBooks.length > 0 && (
+        <div className="local-book-list">
+          { localBooks.map((b) => (
+            <div key={ b.id } className="local-book-card">
+              <a href={ `/read/local?book=${ b.id }` } title={ b.title } className="local-book-link">
+                { coverUrls[b.id] ? (
+                  <img src={ coverUrls[b.id] } alt="" width={ 96 } height={ 144 } />
+                ) : (
+                  <span className="local-book-placeholder">EPUB</span>
+                ) }
+                <span className="local-book-title">{ b.title }</span>
+                <span className="local-book-author">{ b.author }</span>
+              </a>
+              <button
+                type="button"
+                aria-label={ `删除 ${ b.title }` }
+                className="local-book-delete"
+                onClick={ () => onRemove(b.id) }
+              >
+                ×
+              </button>
+            </div>
+          )) }
+        </div>
+      ) }
+    </section>
+  );
+}
 
 export default function Home() {
   const { t } = useI18n();
-  const [isManifestEnabled, setIsManifestEnabled] = useState<boolean>(true);
-
-  useEffect(() => {
-    const checkManifestRoute = async () => {
-      try {
-        const enabled = await isManifestRouteEnabled();
-        setIsManifestEnabled(enabled);
-      } catch (error) {
-        console.error("Error checking manifest route:", error);
-        setIsManifestEnabled(false);
-      }
-    };
-
-    checkManifestRoute();
-  }, []);
 
   return (
     <main id="home">
@@ -151,43 +258,14 @@ export default function Home() {
         )) }
       </header>
 
-      <h2>Our selection</h2>
+      <LocalEpubLibrary />
 
-      <PublicationGrid
-        publications={ [...books, ...webPublications, ...audiobooks] }
-        renderCover={ (publication) => (
-          <Image
-            src={ publication.cover }
-            alt=""
-            loading="lazy"
-            width={ 120 }
-            height={ 180 }
-          />
-        ) }
-      />
-
-      <h2>EPUB3 Samples</h2>
-
-      <PublicationGrid
-        publications={ epub3samples }
-        renderCover={ (publication) => (
-          <Image
-            src={ publication.cover }
-            alt=""
-            loading="lazy"
-            width={ 120 }
-            height={ 180 }
-          />
-        ) }
-      />
-
-      { isManifestEnabled && (
+      { !isStaticExport && (
         <>
-        <div className="dev-books">
-          <p>In dev you can also use the <code>/manifest/</code> route to load any publication. For instance:</p>
-          
+          <h2>Our selection</h2>
+
           <PublicationGrid
-            publications={ onlineBooks }
+            publications={ [...books, ...webPublications, ...audiobooks] }
             renderCover={ (publication) => (
               <Image
                 src={ publication.cover }
@@ -198,7 +276,40 @@ export default function Home() {
               />
             ) }
           />
-        </div>
+
+          <h2>EPUB3 Samples</h2>
+
+          <PublicationGrid
+            publications={ epub3samples }
+            renderCover={ (publication) => (
+              <Image
+                src={ publication.cover }
+                alt=""
+                loading="lazy"
+                width={ 120 }
+                height={ 180 }
+              />
+            ) }
+          />
+
+          { isManifestEnabled && (
+            <div className="dev-books">
+              <p>In dev you can also use the <code>/manifest/</code> route to load any publication. For instance:</p>
+
+              <PublicationGrid
+                publications={ onlineBooks }
+                renderCover={ (publication) => (
+                  <Image
+                    src={ publication.cover }
+                    alt=""
+                    loading="lazy"
+                    width={ 120 }
+                    height={ 180 }
+                  />
+                ) }
+              />
+            </div>
+          ) }
         </>
       ) }
     </main>

@@ -18,7 +18,8 @@ export const DEFAULT_CONFIG: InitOptions = {
     escapeValue: false
   },
   backend: {
-    loadPath: "/locales/{{lng}}/{{ns}}.json"
+    // GitHub Pages 项目站点部署在子路径下,必须携带 basePath 才能加载 locale
+    loadPath: `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/locales/{{lng}}/{{ns}}.json`
   },
   ns: ["thorium-shared", "thorium-web"],
   defaultNS: ["thorium-web", "thorium-shared"],

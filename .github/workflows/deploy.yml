@@ -1,11 +1,8 @@
-# .github/workflows/deploy.yml
 name: Deploy to GitHub Pages
 
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,54 +11,43 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: github-pages
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
-          version: 11.1.0
-          run_install: false
+          version: 11
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: "pnpm"
-
-      - name: Setup Pages
-        id: pages
-        uses: actions/configure-pages@v5
+          node-version: 22
+          cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
-      - name: Build static export
+      - name: Static export
+        run: pnpm build:static
         env:
-          STATIC_EXPORT: "true"
-          BASE_PATH: "${{ steps.pages.outputs.base_path }}"
-          NEXT_PUBLIC_BASE_PATH: "${{ steps.pages.outputs.base_path }}"
-        run: pnpm run build
+          # Project site: https://<owner>.github.io/<repo-name>/
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
 
-      - name: Upload static artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v3
         with:
-          path: "./out"
+          path: out
 
   deploy:
+    needs: build
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@v4

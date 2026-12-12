@@ -18,3 +18,4 @@ trustPolicyExclude:
   - "undici"
   - "eslint-import-resolver-typescript"
   - "semver"
+  - "react-redux@9.2.0"

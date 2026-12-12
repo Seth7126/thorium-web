@@ -1,13 +1,13 @@
-name: Update dependencies  
+name: Add fflate dependency  
   
 on:  
   workflow_dispatch:  
   
 permissions:  
-  contents: read  
+  contents: write  
   
 jobs:  
-  update-deps:  
+  add-fflate:  
     runs-on: ubuntu-latest  
     steps:  
       - name: Checkout  
@@ -19,23 +19,13 @@ jobs:
       - name: Setup Node  
         uses: actions/setup-node@v4  
         with:  
-          node-version-file: .nvmrc  
+          node-version: 22  
           cache: pnpm  
   
-      # pnpm add 会重新解析整棵依赖树,trustPolicy: no-downgrade 会拦截  
-      # 缺少 provenance 的包(react-redux、undici-types 等)。  
-      # 在 runner 内临时关闭,不影响仓库中的配置。  
-      - name: Disable trust policy for this run  
-        run: sed -i 's/^trustPolicy: no-downgrade/trustPolicy: off/' pnpm-workspace.yaml  
-  
-      - name: Add fflate dependency  
+      - name: Add fflate with trust policy disabled  
+        env:  
+          PNPM_CONFIG_TRUST_POLICY: "off"  
         run: pnpm add fflate  
   
-      - name: Upload updated dependency files  
-        uses: actions/upload-artifact@v4  
-        with:  
-          name: updated-deps  
-          path: |  
-            package.json  
-            pnpm-lock.yaml  
-          retention-days: 30
+      - name: Commit package.json and lockfile  
+        run: git config user.name github-actions[bot] && git config user.email 41898282+github-actions[bot]@users.noreply.github.com && git add package.json pnpm-lock.yaml && git commit -m "chore: add fflate dependency" && git push

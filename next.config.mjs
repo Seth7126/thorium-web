@@ -1,6 +1,13 @@
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
-initOpenNextCloudflareForDev();
+// STATIC_EXPORT=1 是 GitHub Pages 静态导出专用开关,Cloudflare 部署不受影响
+const isStaticExport = process.env.STATIC_EXPORT === "1";
+
+if (!isStaticExport) {
+  initOpenNextCloudflareForDev();
+}
+
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 /** @type {import("next").NextConfig} */
 const nextConfig = {
@@ -13,19 +20,6 @@ const nextConfig = {
   // HTMLImageElement, so keep it out of the server bundle entirely.
   serverExternalPackages: ["colorthief"],
 
-  // Configure asset prefix for CDN or subdirectory support
-  assetPrefix: process.env.ASSET_PREFIX || undefined,
-  
-  // Configure image domains for Next.js Image component
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "www.archive.org",
-      },
-    ],
-  },
-  
   // Turbopack configuration
   turbopack: {
     rules: {
@@ -41,28 +35,53 @@ const nextConfig = {
       },
     },
   },
-  async redirects() {
-    const isProduction = process.env.NODE_ENV === "production";
-    const isManifestEnabled = !isProduction || process.env.MANIFEST_ROUTE_FORCE_ENABLE === "true";
 
-    const redirects = [
-      {
-        source: "/read/experimental/:identifier",
-        destination: "/read/:identifier",
-        permanent: true,
-      },
-    ];
+  ...(isStaticExport
+    ? {
+        // ── GitHub Pages 静态导出 ──────────────────────────────
+        output: "export",
+        trailingSlash: true,
+        basePath: basePath || undefined,
+        assetPrefix: basePath || undefined,
+        images: {
+          unoptimized: true,
+        },
+      }
+    : {
+        // ── Cloudflare Workers 部署(原配置)──────────────────
+        assetPrefix: process.env.ASSET_PREFIX || undefined,
+        images: {
+          remotePatterns: [
+            {
+              protocol: "https",
+              hostname: "www.archive.org",
+            },
+          ],
+        },
+        async redirects() {
+          const isProduction = process.env.NODE_ENV === "production";
+          const isManifestEnabled =
+            !isProduction || process.env.MANIFEST_ROUTE_FORCE_ENABLE === "true";
 
-    if (isProduction && !isManifestEnabled) {
-      redirects.push({
-        source: "/read/manifest/:path*",
-        destination: "/",
-        permanent: false,
-      });
-    }
+          const redirects = [
+            {
+              source: "/read/experimental/:identifier",
+              destination: "/read/:identifier",
+              permanent: true,
+            },
+          ];
 
-    return redirects;
-  }
+          if (isProduction && !isManifestEnabled) {
+            redirects.push({
+              source: "/read/manifest/:path*",
+              destination: "/",
+              permanent: false,
+            });
+          }
+
+          return redirects;
+        },
+      }),
 };
 
 export default nextConfig;

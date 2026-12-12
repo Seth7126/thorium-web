@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [7cb239a]
   workflow_dispatch:
 
 permissions:
@@ -18,27 +18,49 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Static export
-        run: pnpm build:static
-        env:
-          # Project site: https://<owner>.github.io/<repo-name>/
-          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+      # 静态导出不支持 API 路由(server routes)与未预渲染的动态路由,
+      # 构建前暂时移走,构建后立即还原
+      - name: Stash server-only routes
+        run: |
+          mkdir -p .static-export-standby
+          mv src/app/api .static-export-standby/api
+          mv "src/app/read/[identifier]" .static-export-standby/identifier
+          mv "src/app/read/manifest" .static-export-standby/manifest
 
-      - uses: actions/upload-pages-artifact@v3
+      - name: Build static export
+        env:
+          STATIC_EXPORT: "1"
+          NEXT_PUBLIC_STATIC_EXPORT: "1"
+          # 项目站点子路径;自定义域名或 <user>.github.io 根站点请留空 ""
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+        run: pnpm build
+
+      - name: Restore server-only routes
+        run: |
+          mv .static-export-standby/api src/app/api
+          mv .static-export-standby/identifier "src/app/read/[identifier]"
+          mv .static-export-standby/manifest "src/app/read/manifest"
+
+      - name: Disable Jekyll
+        run: touch out/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: out
 
@@ -49,5 +71,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4

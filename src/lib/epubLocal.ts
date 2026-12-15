@@ -145,6 +145,8 @@ const collectByLocalName = (root: Element | Document, localName: string): Elemen
 export interface ParsedEpub {
   manifest: Record<string, unknown>;
   manifestJson: string;
+  /* position-list(每個 readingOrder 文檔一條 Locator),navigator 必需 */
+  positionsJson: string;
   files: Map<string, Uint8Array>;
   mediaTypes: Map<string, string>;
   title: string;
@@ -354,7 +356,7 @@ export const parseEpub = async (
   if (ppd === "rtl" || ppd === "ltr") epubMetadata.readingProgression = ppd;
   if (layout === "fixed" || layout === "reflowable") epubMetadata.rendition = { layout };
 
-  /* 6. links(self + cover) */
+  /* 6. links(self + cover + position-list) */
   const links: Record<string, unknown>[] = [
     { href: "manifest.json", rel: ["self"], type: "application/webpub+json" },
   ];
@@ -392,7 +394,31 @@ export const parseEpub = async (
   if (resources.length) manifest.resources = resources;
   if (toc.length) manifest.toc = toc;
 
-  /* 8. 封面 Blob(首页书库用) */
+  /* 8. position-list:navigator 与进度计算依赖它。
+     @readium/shared 的 Publication.positionsFromManifest() 只会读取
+     manifest.links 中 rel/type 为 position-list / application/vnd.readium.position-list+json
+     的链接;缺失时返回 [],导致 EpubNavigator.load() 里
+     this.positions[0] === undefined → go(undefined) → 崩溃
+     (Cannot read properties of undefined (reading 'href'))。
+     这里为每个 readingOrder 文档生成一条粗粒度 Locator。 */
+  const total = readingOrder.length;
+  const positions = readingOrder.map((link, i) => ({
+    href: link.href,
+    type: link.type,
+    locations: {
+      position: i + 1,
+      progression: 0,
+      totalProgression: total > 0 ? i / total : 0,
+    },
+  }));
+  const positionsJson = JSON.stringify({ total, positions });
+  links.push({
+    href: "positions.json",
+    rel: ["position-list"],
+    type: "application/vnd.readium.position-list+json",
+  });
+
+  /* 9. 封面 Blob(首页书库用) */
   let coverBlob: Blob | null = null;
   if (coverItem) {
     const data = entries[coverItem.zipPath];
@@ -403,7 +429,7 @@ export const parseEpub = async (
     }
   }
 
-  /* 9. 全部 zip 条目(目录项除外) */
+  /* 10. 全部 zip 条目(目录项除外) */
   const files = new Map<string, Uint8Array>();
   for (const [path, data] of Object.entries(entries)) {
     if (!path || path.endsWith("/")) continue;
@@ -413,6 +439,7 @@ export const parseEpub = async (
   return {
     manifest,
     manifestJson: JSON.stringify(manifest),
+    positionsJson,
     files,
     mediaTypes,
     title,
@@ -490,6 +517,13 @@ export const BOOKS_URL_PREFIX = (id: string): string =>
 export const bookManifestUrl = (id: string): string =>
   `${BOOKS_URL_PREFIX(id)}manifest.json`;
 
+/**
+ * 阅读页链接。next/link 会自动补 basePath,
+ * 但原生 <a> 不会,所以统一用这个帮助函数生成带 basePath 的路径。
+ */
+export const localReaderUrl = (id: string): string =>
+  `${publicBasePath()}/read/local?book=${ id }`;
+
 const bytesToResponse = (data: Uint8Array, contentType: string): Response =>
   new Response(new Blob([data.slice()], { type: contentType }), {
     status: 200,
@@ -505,6 +539,14 @@ const mountFiles = async (id: string, parsed: ParsedEpub): Promise<void> => {
     new Response(parsed.manifestJson, {
       status: 200,
       headers: { "Content-Type": "application/webpub+json" },
+    })
+  );
+
+  await cache.put(
+    new Request(`${prefix}positions.json`),
+    new Response(parsed.positionsJson, {
+      status: 200,
+      headers: { "Content-Type": "application/vnd.readium.position-list+json" },
     })
   );
 
@@ -586,7 +628,13 @@ export const ensureBookMounted = async (id: string): Promise<boolean> => {
   await waitForSWControl();
   try {
     const cached = await caches.match(bookManifestUrl(id), { ignoreSearch: true });
-    if (cached) return true;
+    if (cached) {
+      // 兼容旧版挂载:缓存里的 manifest 若缺少 position-list 链接,
+      // navigator 会因 positions 为空而崩溃,需要重新挂载
+      const json = (await cached.json()) as { links?: { rel?: string[] }[] } | null;
+      const hasPositionList = json?.links?.some((l) => l.rel?.includes("position-list"));
+      if (hasPositionList) return true;
+    }
   } catch {
     /* Cache Storage 不可用时仍尝试重新挂载 */
   }

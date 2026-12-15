@@ -220,7 +220,7 @@ function LocalEpubLibrary() {
         <div className="local-book-list">
           { localBooks.map((b) => (
             <div key={ b.id } className="local-book-card">
-              <a href={ `${publicBasePath()}/read/local?book=${ b.id }` } title={ b.title } className="local-book-link">
+              <a href={ `/read/local?book=${ b.id }` } title={ b.title } className="local-book-link">
                 { coverUrls[b.id] ? (
                   <img src={ coverUrls[b.id] } alt="" width={ 96 } height={ 144 } />
                 ) : (

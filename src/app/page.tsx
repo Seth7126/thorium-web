@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import type { Route } from "next";
 import { useI18n } from "@/i18n";
 import { PublicationGrid } from "@/components/Misc/PublicationGrid";
@@ -12,6 +13,7 @@ import {
   listLocalBooks,
   removeLocalBook,
   registerEpubLocalSW,
+  localReaderUrl,
   LocalBookMeta,
 } from "@/lib/epubLocal";
 
@@ -220,7 +222,7 @@ function LocalEpubLibrary() {
         <div className="local-book-list">
           { localBooks.map((b) => (
             <div key={ b.id } className="local-book-card">
-              <a href={ `/read/local?book=${ b.id }` } title={ b.title } className="local-book-link">
+              <Link href={ localReaderUrl(b.id) } title={ b.title } className="local-book-link">
                 { coverUrls[b.id] ? (
                   <img src={ coverUrls[b.id] } alt="" width={ 96 } height={ 144 } />
                 ) : (
@@ -228,7 +230,7 @@ function LocalEpubLibrary() {
                 ) }
                 <span className="local-book-title">{ b.title }</span>
                 <span className="local-book-author">{ b.author }</span>
-              </a>
+              </Link>
               <button
                 type="button"
                 aria-label={ `删除 ${ b.title }` }

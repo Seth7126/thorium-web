@@ -69,15 +69,6 @@ const resolveFromDir = (dir: string, href: string): string => {
   return normalizeZipPath(dir ? `${dir}/${clean}` : clean);
 };
 
-const relativeHref = (fromDir: string, targetPath: string): string => {
-  const fromParts = fromDir ? fromDir.split("/") : [];
-  const toParts = targetPath.split("/");
-  let i = 0;
-  while (i < fromParts.length && i < toParts.length - 1 && fromParts[i] === toParts[i]) i++;
-  const up = fromParts.length - i;
-  return [...Array.from({ length: up }, () => ".."), ...toParts.slice(i)].join("/");
-};
-
 const encodeHrefPath = (p: string): string =>
   p
     .split("/")
@@ -163,11 +154,7 @@ interface OpfItem {
   properties: string[];
 }
 
-const parseNavToc = (
-  xml: string,
-  navDir: string,
-  opfDir: string
-): Record<string, unknown>[] => {
+const parseNavToc = (xml: string, navDir: string): Record<string, unknown>[] => {
   const dom = parseXml(xml);
   const navs = collectByLocalName(dom, "nav");
   const tocNav =
@@ -193,8 +180,9 @@ const parseNavToc = (
         if (!raw) return children.length ? { children } : null;
         const [pathPart, ...frag] = raw.split("#");
         const link: Record<string, unknown> = {
+          /* 完整 zip 路径,与 Cache Storage key 一致(见 2026-12-17 修复) */
           href:
-            encodeHrefPath(relativeHref(opfDir, resolveFromDir(navDir, pathPart))) +
+            encodeHrefPath(resolveFromDir(navDir, pathPart)) +
             (frag.length ? `#${frag.join("#")}` : ""),
         };
         const title = (a.textContent || "").trim();
@@ -206,11 +194,7 @@ const parseNavToc = (
   return convertOl(firstOl);
 };
 
-const parseNcxToc = (
-  xml: string,
-  ncxDir: string,
-  opfDir: string
-): Record<string, unknown>[] => {
+const parseNcxToc = (xml: string, ncxDir: string): Record<string, unknown>[] => {
   const dom = parseXml(xml);
   const navMap = collectByLocalName(dom, "navMap")[0];
   if (!navMap) return [];
@@ -224,8 +208,9 @@ const parseNcxToc = (
         if (!content) return children.length ? { children } : null;
         const [pathPart, ...frag] = content.split("#");
         const link: Record<string, unknown> = {
+          /* 完整 zip 路径,与 Cache Storage key 一致(见 2026-12-17 修复) */
           href:
-            encodeHrefPath(relativeHref(opfDir, resolveFromDir(ncxDir, pathPart))) +
+            encodeHrefPath(resolveFromDir(ncxDir, pathPart)) +
             (frag.length ? `#${frag.join("#")}` : ""),
         };
         if (label) link.title = label;
@@ -311,7 +296,10 @@ export const parseEpub = async (
     const isLinear = (ref.getAttribute("linear") || "yes") !== "no";
     const refProps = (ref.getAttribute("properties") || "").split(/\s+/).filter(Boolean);
     const link: Record<string, unknown> = {
-      href: encodeHrefPath(relativeHref(opfDir, item.zipPath)),
+      /* href 统一用完整 zip 路径:manifest 以 /books/<id>/ 为基准解析,
+         Cache Storage 也以完整 zip 路径为 key,两边必须一致。
+         之前用 relativeHref(opfDir, …) 导致 OPF 在子目录的书全部 404。 */
+      href: encodeHrefPath(item.zipPath),
       type: item.mediaType || guessType(item.zipPath, mediaTypes),
     };
     if (refProps.includes("layout-pre-paginated")) link.rendition = { layout: "fixed" };
@@ -321,14 +309,31 @@ export const parseEpub = async (
     }
   }
 
-  const coverItem = items.find((i) => i.properties.includes("cover-image"));
+  /* 封面检测:EPUB3 cover-image 属性 → EPUB2 <meta name="cover"> →
+     id 含 cover 的图片 → href 文件名含 cover 的图片 */
+  const isImageItem = (i: OpfItem): boolean =>
+    (i.mediaType || guessType(i.zipPath, mediaTypes)).startsWith("image/");
+  const coverItem =
+    items.find((i) => i.properties.includes("cover-image")) ||
+    (() => {
+      for (const meta of Array.from(metadataEl.children).filter((c) => c.localName === "meta")) {
+        if ((meta.getAttribute("name") || "").trim().toLowerCase() !== "cover") continue;
+        const ref = (meta.getAttribute("content") || "").trim();
+        const it = ref ? itemMap.get(ref) : undefined;
+        if (it && isImageItem(it)) return it;
+        /* 有些 EPUB2 的 content 指向 HTML 封面页而非图片,继续向下兜底 */
+      }
+      return undefined;
+    })() ||
+    items.find((i) => isImageItem(i) && /cover/i.test(i.id)) ||
+    items.find((i) => isImageItem(i) && /cover/i.test(i.href));
   const navItem = items.find((i) => i.properties.includes("nav"));
 
   const resources = items
     .filter((i) => !inSpine.has(i.id) && i !== coverItem)
     .map((i) => {
       const link: Record<string, unknown> = {
-        href: encodeHrefPath(relativeHref(opfDir, i.zipPath)),
+        href: encodeHrefPath(i.zipPath),
         type: i.mediaType || guessType(i.zipPath, mediaTypes),
       };
       if (i.properties.includes("nav")) link.rel = ["contents"];
@@ -362,7 +367,7 @@ export const parseEpub = async (
   ];
   if (coverItem) {
     links.push({
-      href: encodeHrefPath(relativeHref(opfDir, coverItem.zipPath)),
+      href: encodeHrefPath(coverItem.zipPath),
       rel: ["cover"],
       type: coverItem.mediaType || guessType(coverItem.zipPath, mediaTypes),
     });
@@ -372,7 +377,7 @@ export const parseEpub = async (
   let toc: Record<string, unknown>[] = [];
   if (navItem) {
     const navData = entries[navItem.zipPath];
-    if (navData) toc = parseNavToc(XML_TEXT.decode(navData), dirnameOf(navItem.zipPath), opfDir);
+    if (navData) toc = parseNavToc(XML_TEXT.decode(navData), dirnameOf(navItem.zipPath));
   }
   if (!toc.length) {
     const ncxId = spineEl.getAttribute("toc");
@@ -381,7 +386,7 @@ export const parseEpub = async (
       items.find((i) => i.zipPath.toLowerCase().endsWith(".ncx"));
     if (ncxItem) {
       const ncxData = entries[ncxItem.zipPath];
-      if (ncxData) toc = parseNcxToc(XML_TEXT.decode(ncxData), dirnameOf(ncxItem.zipPath), opfDir);
+      if (ncxData) toc = parseNcxToc(XML_TEXT.decode(ncxData), dirnameOf(ncxItem.zipPath));
     }
   }
 
@@ -629,11 +634,23 @@ export const ensureBookMounted = async (id: string): Promise<boolean> => {
   try {
     const cached = await caches.match(bookManifestUrl(id), { ignoreSearch: true });
     if (cached) {
-      // 兼容旧版挂载:缓存里的 manifest 若缺少 position-list 链接,
-      // navigator 会因 positions 为空而崩溃,需要重新挂载
-      const json = (await cached.json()) as { links?: { rel?: string[] }[] } | null;
+      // 兼容旧版挂载,两种情况都需要重新挂载:
+      // 1. manifest 缺少 position-list 链接 → navigator positions 为空而崩溃
+      // 2. href 与 Cache key 不一致(旧版用 OPF 相对路径)→ 资源 404
+      const json = (await cached.json()) as {
+        links?: { rel?: string[] }[];
+        readingOrder?: { href?: string }[];
+      } | null;
       const hasPositionList = json?.links?.some((l) => l.rel?.includes("position-list"));
-      if (hasPositionList) return true;
+      const firstDoc = json?.readingOrder?.[0]?.href?.split("#")[0];
+      let firstDocCached = false;
+      if (firstDoc) {
+        firstDocCached = !!(await caches.match(
+          new Request(`${BOOKS_URL_PREFIX(id)}${firstDoc}`),
+          { ignoreSearch: true }
+        ));
+      }
+      if (hasPositionList && firstDocCached) return true;
     }
   } catch {
     /* Cache Storage 不可用时仍尝试重新挂载 */
